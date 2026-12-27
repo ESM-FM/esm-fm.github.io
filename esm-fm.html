@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eternal Sun Music</title>
+<style>
+  html,body{margin:0;padding:0;}
+  body{
+    min-height:100vh;
+    background:radial-gradient(circle at 50% 0%, #1c1633 0%, #0d0b1a 60%, #0a0814 100%);
+    display:flex;align-items:center;justify-content:center;
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    padding:20px 12px;
+    box-sizing:border-box;
+  }
+  .card{
+    max-width:420px;width:100%;
+    background:rgba(30,24,55,0.55);
+    border:1px solid #3b2f5e;
+    border-radius:28px;
+    padding:28px 22px;
+    text-align:center;
+    color:#fff;
+    box-sizing:border-box;
+  }
+  .sun{font-size:56px;line-height:1;}
+  .brand{
+    color:#f6c445;
+    font-weight:800;
+    font-size:26px;
+    letter-spacing:1px;
+    margin:14px 0 8px;
+  }
+  .tagline{color:#cfc9e8;font-size:15px;margin-bottom:14px;}
+  .live{color:#e8e4f5;font-size:15px;margin-bottom:6px;}
+  .dot{
+    display:inline-block;width:10px;height:10px;border-radius:50%;
+    background:#e5484d;margin-right:8px;vertical-align:middle;
+    animation:pulse 1.6s infinite;
+  }
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(229,72,77,0.5);}
+    70%{box-shadow:0 0 0 8px rgba(229,72,77,0);}
+    100%{box-shadow:0 0 0 0 rgba(229,72,77,0);}
+  }
+  .btn{
+    width:100%;max-width:300px;
+    margin:18px auto 0;
+    background:#f6c445;color:#1a1333;
+    border:none;border-radius:16px;
+    font-size:19px;font-weight:700;
+    padding:15px 0;cursor:pointer;
+  }
+  .btn:active{transform:scale(0.98);}
+  .status{color:#cfc9e8;font-size:14px;margin-top:10px;min-height:18px;}
+  .artwrap{margin-top:16px;}
+  .artwrap img{
+    width:150px;height:150px;border-radius:14px;
+    object-fit:cover;box-shadow:0 6px 18px rgba(0,0,0,0.45);
+    border:1px solid #3b2f5e;
+  }
+  .trackwrap{margin-top:14px;}
+  .tracklabel{color:#9d94c9;font-size:14px;margin-bottom:6px;}
+  .trackname{color:#fff;font-size:16px;line-height:1.4;}
+  .srcnote{color:#6f6596;font-size:11px;margin-top:10px;min-height:14px;}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="sun">☀️</div>
+  <div class="brand">ETERNAL SUN MUSIC</div>
+  <div class="tagline">Ваш свет в мире музыки</div>
+  <div class="live"><span class="dot"></span>В эфире</div>
+
+  <div class="artwrap" id="artwrap" style="display:none">
+    <img id="art" alt="Обложка">
+  </div>
+
+  <button class="btn" id="btn">&#9654; Слушать</button>
+  <div class="status" id="status">Нажмите, чтобы слушать</div>
+
+  <div class="trackwrap" id="trackwrap" style="display:none">
+    <div class="tracklabel">Сейчас в эфире:</div>
+    <div class="trackname" id="trackname"></div>
+  </div>
+  <div class="srcnote" id="srcnote"></div>
+</div>
+
+<script>
+(function(){
+  var STREAM_URL = "https://aska.ru-hoster.com:8022/eternalsunmusic";
+  var ICE_STATUS = "https://aska.ru-hoster.com:8022/status-json.xsl";
+
+  // Панель Centova (JSONP — работает без CORS):
+  var RPC = [
+    "https://aska.ru-hoster.com:2199/external/rpc.php?m=stream.get&sid=1&charset=UTF-8&mountpoint=/&username=eternalsunmu&rid=eternalsunmu1",
+    "https://aska.ru-hoster.com:2199/external/rpc.php?m=stream.get&sid=1&charset=UTF-8&mountpoint=/&username=eternalsunmusic&rid=eternalsunmusic1",
+    "http://aska.ru-hoster.com:2199/external/rpc.php?m=stream.get&sid=1&charset=UTF-8&mountpoint=/&username=eternalsunmu&rid=eternalsunmu1"
+  ];
+
+  // Словарь обложек: match - часть названия эфира, file - имя файла обложки из панели.
+  var ART_BASE = "https://eternalsunmusic.internet-radio.online/artwork/";
+  var ARTWORK_MAP = [
+    {match:"andrea montorsi", file:"rsz_emb_andrea_montorsi_italy_hard_love_1000_anniversary_golden_weekdays_festival_f9710778.jpg"}
+  ];
+
+  var audio = null;
+  var playing = false;
+  var btn = document.getElementById("btn");
+  var statusEl = document.getElementById("status");
+  var artwrap = document.getElementById("artwrap");
+  var art = document.getElementById("art");
+  var trackwrap = document.getElementById("trackwrap");
+  var trackname = document.getElementById("trackname");
+  var srcnote = document.getElementById("srcnote");
+
+  function setPlayingUI(on){
+    playing = on;
+    btn.innerHTML = on ? "&#10074;&#10074; Пауза" : "&#9654; Слушать";
+    statusEl.textContent = on ? "Играет" : "Нажмите, чтобы слушать";
+  }
+
+  function fail(msg){
+    setPlayingUI(false);
+    statusEl.textContent = msg || "Не удалось подключиться. Попробуйте позже.";
+  }
+
+  btn.addEventListener("click", function(){
+    if(playing){
+      if(audio){ audio.pause(); }
+      audio = null;
+      setPlayingUI(false);
+      return;
+    }
+    setPlayingUI(false);
+    statusEl.textContent = "Подключаемся…";
+    var url = STREAM_URL + (STREAM_URL.indexOf("?") >= 0 ? "&" : "?") + "_=" + Date.now();
+    audio = new Audio();
+    audio.src = url;
+    audio.onplaying = function(){ setPlayingUI(true); };
+    audio.onpause = function(){ setPlayingUI(false); };
+    audio.onerror = function(){ fail(); };
+    audio.play().catch(function(){ fail(); });
+  });
+
+  function showArt(src){
+    art.onerror = function(){ artwrap.style.display = "none"; };
+    art.src = src;
+    artwrap.style.display = "block";
+  }
+  function hideArt(){ artwrap.style.display = "none"; }
+
+  // JSONP: грузим скрипт с панели, панель вызывает наш колбэк. CORS не мешает.
+  var cbSeq = 0;
+  function jsonp(baseUrl){
+    return new Promise(function(resolve){
+      var cb = "esmCb" + (++cbSeq);
+      var s = document.createElement("script");
+      var done = false;
+      window[cb] = function(data){ if(done) return; done = true; cleanup(); resolve(data); };
+      s.onerror = function(){ if(done) return; done = true; cleanup(); resolve(null); };
+      function cleanup(){
+        if(s.parentNode){ s.parentNode.removeChild(s); }
+        try{ delete window[cb]; }catch(e){ window[cb] = undefined; }
+      }
+      s.src = baseUrl + "&callback=" + cb;
+      document.head.appendChild(s);
+      setTimeout(function(){ if(!done){ done = true; cleanup(); resolve(null); } }, 9000);
+    });
+  }
+
+  // Достаём из ответа название трека и ссылку на обложку.
+  function extract(obj){
+    var song = null, art = null;
+    (function walk(o){
+      if(!o || typeof o !== "object") return;
+      for(var k in o){
+        if(!Object.prototype.hasOwnProperty.call(o, k)) continue;
+        var v = o[k];
+        if(typeof v === "string" && v){
+          var lk = k.toLowerCase();
+          if(!song && (lk === "song" || lk === "title")) song = v;
+          if(!art && (lk === "artwork" || lk === "art" || lk === "imageurl" || lk === "image" || lk === "cover" || lk === "arturl") && /\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(v)) art = v;
+        } else if(v && typeof v === "object"){
+          walk(v);
+        }
+      }
+    })(obj);
+    return {song: song, art: art};
+  }
+
+  function itunesArt(term){
+    window.__itcb = function(res){
+      try{
+        var r = (res && res.results && res.results[0]) || null;
+        if(r && r.artworkUrl100){
+          showArt(r.artworkUrl100.replace("100x100", "300x300"));
+        }
+      }catch(e){}
+    };
+    var s = document.createElement("script");
+    s.src = "https://api.itunes.apple.com/search?entity=song&limit=1&term=" + encodeURIComponent(term) + "&callback=__itcb";
+    document.body.appendChild(s);
+  }
+
+  function dictArt(title){
+    var low = title.toLowerCase();
+    var clean = low.replace(/\[[^\]]*\]/g, " ").replace(/\([^)]*\)/g, " ").trim();
+    for(var i = 0; i < ARTWORK_MAP.length; i++){
+      var m = ARTWORK_MAP[i].match;
+      if(low.indexOf(m) >= 0 || clean.indexOf(m) >= 0){
+        return ART_BASE + ARTWORK_MAP[i].file;
+      }
+    }
+    return null;
+  }
+
+  function setTrack(title, source, artFromPanel){
+    trackname.textContent = title;
+    trackwrap.style.display = "block";
+    srcnote.textContent = "источник: " + source;
+    var a = artFromPanel ? artFromPanel.replace(/^http:\/\//, "https://") : null;
+    if(a){ showArt(a); return; }
+    a = dictArt(title);
+    if(a){ showArt(a); return; }
+    var clean = title.replace(/\[[^\]]*\]/g, " ").replace(/\([^)]*\)/g, " ").trim();
+    var parts = clean.split("-");
+    if(parts.length >= 2 && parts[0].trim() && parts[1].trim()){
+      itunesArt(parts[0].trim() + " " + parts[1].trim());
+    } else if(clean.length > 2){
+      itunesArt(clean);
+    } else {
+      hideArt();
+    }
+  }
+  function hideTrack(){
+    trackwrap.style.display = "none";
+    hideArt();
+    srcnote.textContent = "";
+  }
+
+  function updateTrack(){
+    // 1. Панель Centova через JSONP (там и название, и обложка из ID3-тегов).
+    var i = 0;
+    function tryNext(){
+      if(i >= RPC.length){ iceFallback(); return; }
+      var url = RPC[i] + "&_=" + Date.now();
+      i++;
+      jsonp(url).then(function(data){
+        if(data){
+          var e = extract(data);
+          if(e.song){
+            setTrack(e.song, "Centova", e.art);
+            return;
+          }
+        }
+        tryNext();
+      });
+    }
+    // 2. Запасной путь — Icecast (только название).
+    function iceFallback(){
+      fetch(ICE_STATUS + "?_=" + Date.now(), {cache:"no-store"})
+        .then(function(r){ return r.json(); })
+        .then(function(data){
+          try{
+            var s = data.icestats.source;
+            var arr = Object.prototype.toString.call(s) === "[object Array]" ? s : [s];
+            for(var j = 0; j < arr.length; j++){
+              var t = arr[j] && arr[j].title;
+              if(t && String(t).trim()){
+                setTrack(String(t).trim(), "Icecast");
+                return;
+              }
+            }
+            hideTrack();
+          }catch(e){ hideTrack(); }
+        })
+        .catch(function(){ hideTrack(); });
+    }
+    tryNext();
+  }
+
+  updateTrack();
+  setInterval(updateTrack, 20000);
+})();
+</script>
+</body>
+</html>
